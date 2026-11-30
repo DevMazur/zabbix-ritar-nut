@@ -1,0 +1,954 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+  - uuid: fa6dbdb066d942998ffc8ab0b4e2ac4e
+    name: Masrshall Group
+  templates:
+  - uuid: 0c701cfee0ec4a6d9a0f70f48bc37dc1
+    template: mg UPS Ritar RT-3KSLI NUT LLD
+    name: 'mg: UPS Ritar RT-3KSLI NUT LLD'
+    description: >-
+      Monitors Ritar RT-3KSLI-LCD UPS units via local Network UPS Tools (NUT).
+      Install nut_ritar.py and ritar-nut.conf on the Zabbix Agent 2 host.
+      Discovers UPS units by NUT name and polls each unit every 15 seconds.
+    groups:
+    - name: Masrshall Group
+    items:
+    - uuid: bb41830fe5044b01b8af2a64dfd7f6f7
+      name: 'NUT: discovery snapshot'
+      type: ZABBIX_PASSIVE
+      key: nut.discovery
+      delay: 5m
+      history: 1d
+      value_type: TEXT
+    - uuid: 659c2f3f645742bdbe509b7194d4dc84
+      name: 'NUT: discovery status'
+      type: DEPENDENT
+      key: nut.discovery.ok
+      delay: '0'
+      history: 7d
+      value_type: UNSIGNED
+      master_item:
+        key: nut.discovery
+      preprocessing:
+      - type: JSONPATH
+        parameters:
+        - $.ok
+      triggers:
+      - uuid: 5b05aaa9a4c745769308e5a5a62bfd58
+        name: 'NUT: discovery failed'
+        expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.discovery.ok)=0 or nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.discovery.ok,15m)=1
+        priority: WARNING
+    macros:
+    - macro: '{$UPS.BATTERY.MULTIPLIER}'
+      value: '36'
+      description: 'User-specified Q1 scaling: 2.35 * 36 = 84.6 V. Raw is retained.'
+    - macro: '{$UPS.INPUT.VOLT.MIN}'
+      value: '200'
+      description: V
+    - macro: '{$UPS.INPUT.VOLT.MAX}'
+      value: '250'
+      description: V
+    - macro: '{$UPS.OUTPUT.VOLT.MIN}'
+      value: '210'
+      description: V
+    - macro: '{$UPS.OUTPUT.VOLT.MAX}'
+      value: '230'
+      description: V
+    - macro: '{$UPS.FREQ.MIN}'
+      value: '49.5'
+      description: Hz
+    - macro: '{$UPS.FREQ.MAX}'
+      value: '50.5'
+      description: Hz
+    - macro: '{$UPS.LOAD.WARN}'
+      value: '80'
+      description: '%'
+    - macro: '{$UPS.LOAD.HIGH}'
+      value: '90'
+      description: '%'
+    - macro: '{$UPS.TEMP.WARN}'
+      value: '55'
+      description: Initial operational threshold, °C; adjust to site conditions.
+    - macro: '{$UPS.TEMP.HIGH}'
+      value: '65'
+      description: Initial operational threshold, °C; not a manufacturer rating.
+    - macro: '{$UPS.DISCOVERY.MATCHES}'
+      value: ^ritar[0-9]+$
+      description: Discover Ritar names only; change deliberately for other names. Battery scaling defaults to 36.
+    valuemaps:
+    - uuid: 44cfc1d61e3844198718ad4157b0baa4
+      name: NUT communication
+      mappings:
+      - value: '0'
+        newvalue: Unavailable / WAIT
+      - value: '1'
+        newvalue: OK
+    - uuid: a5e76d9affd54311b94f7f7e855c0042
+      name: AC mains
+      mappings:
+      - value: '0'
+        newvalue: On battery
+      - value: '1'
+        newvalue: On line
+      - value: '2'
+        newvalue: Unknown / WAIT
+    discovery_rules:
+    - uuid: fb5253e06d81481aa80822bdc44e85b9
+      name: NUT UPS discovery
+      type: DEPENDENT
+      key: nut.ups.discovery
+      delay: '0'
+      master_item:
+        key: nut.discovery
+      lifetime_type: DELETE_NEVER
+      enabled_lifetime_type: DISABLE_NEVER
+      description: List configured UPS, including disconnected drivers. Failed listing is discarded, not treated as an empty
+        inventory. Retire removed UPS manually.
+      preprocessing:
+      - type: JAVASCRIPT
+        parameters:
+        - var x=JSON.parse(value); if (x.ok!==1) throw x.error; return JSON.stringify(x.data);
+        error_handler: DISCARD_VALUE
+      filter:
+        evaltype: AND
+        conditions:
+        - macro: '{#UPS.NAME}'
+          value: '{$UPS.DISCOVERY.MATCHES}'
+          operator: MATCHES_REGEX
+          formulaid: A
+      item_prototypes:
+      - uuid: 61103521a36a42bc93c8343024440917
+        name: '{#UPS.NAME}: NUT: complete snapshot'
+        type: ZABBIX_PASSIVE
+        key: nut.snapshot[{#UPS.NAME}]
+        delay: 15s
+        history: 1d
+        value_type: TEXT
+        description: One read-only upsc call. JSON includes communication errors. No unchanged-value throttling.
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: f1d537811c564fb2a1c3cd293ba5795d
+        name: '{#UPS.NAME}: Communication status'
+        type: DEPENDENT
+        key: nut.communication[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: UNSIGNED
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - return JSON.parse(value).ok;
+          error_handler: DISCARD_VALUE
+        valuemap:
+          name: NUT communication
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: 3c9ffc596c64451f8b0e6a6ce6ec0a95
+        name: '{#UPS.NAME}: Communication diagnostic'
+        type: DEPENDENT
+        key: nut.error[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: TEXT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - return JSON.parse(value).error;
+          error_handler: DISCARD_VALUE
+        trends: '0'
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: e8daaf8438cd4d67afd77ee179ea8a89
+        name: '{#UPS.NAME}: UPS status'
+        type: DEPENDENT
+        key: nut.ups.status[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: TEXT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - return JSON.parse(value).data["ups.status"] || "UNKNOWN";
+          error_handler: DISCARD_VALUE
+        trends: '0'
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: 50fdd27cc55c4882a2147d7fe6c276fe
+        name: '{#UPS.NAME}: AC mains state'
+        type: DEPENDENT
+        key: nut.ac[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: UNSIGNED
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); var s=(x.data["ups.status"] || "").split(/\s+/); if (!x.ok) return 2; if (s.indexOf("OB")>=0)
+            return 0; if (s.indexOf("OL")>=0) return 1; return 2;
+          error_handler: DISCARD_VALUE
+        valuemap:
+          name: AC mains
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: c73b7e8d137c47908c72e9ce54b34bfe
+        name: '{#UPS.NAME}: Input voltage'
+        type: DEPENDENT
+        key: nut.input.voltage[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: FLOAT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); if (!x.ok) throw "UPS unavailable"; var v=x.data["input.voltage"]; if (v===undefined
+            || v==="") throw "Missing field"; var n=Number(v); if (!isFinite(n)) throw "Invalid number"; return n;
+          error_handler: DISCARD_VALUE
+        units: V
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: f4a37fc7b9f647649c3637112d67c515
+        name: '{#UPS.NAME}: Output voltage'
+        type: DEPENDENT
+        key: nut.output.voltage[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: FLOAT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); if (!x.ok) throw "UPS unavailable"; var v=x.data["output.voltage"]; if (v===undefined
+            || v==="") throw "Missing field"; var n=Number(v); if (!isFinite(n)) throw "Invalid number"; return n;
+          error_handler: DISCARD_VALUE
+        units: V
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: 2492723d8355436f82cb0fbb39b2d822
+        name: '{#UPS.NAME}: Input frequency'
+        type: DEPENDENT
+        key: nut.input.frequency[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: FLOAT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); if (!x.ok) throw "UPS unavailable"; var v=x.data["input.frequency"]; if (v===undefined
+            || v==="") throw "Missing field"; var n=Number(v); if (!isFinite(n)) throw "Invalid number"; return n;
+          error_handler: DISCARD_VALUE
+        units: Hz
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: 9f996d790a5c420d8d816ab3d610738b
+        name: '{#UPS.NAME}: UPS load'
+        type: DEPENDENT
+        key: nut.ups.load[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: FLOAT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); if (!x.ok) throw "UPS unavailable"; var v=x.data["ups.load"]; if (v===undefined || v==="")
+            throw "Missing field"; var n=Number(v); if (!isFinite(n)) throw "Invalid number"; return n;
+          error_handler: DISCARD_VALUE
+        units: '%'
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: 9125484dae804dda931db34ec37b185f
+        name: '{#UPS.NAME}: UPS temperature'
+        type: DEPENDENT
+        key: nut.ups.temperature[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: FLOAT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); if (!x.ok) throw "UPS unavailable"; var v=x.data["ups.temperature"]; if (v===undefined
+            || v==="") throw "Missing field"; var n=Number(v); if (!isFinite(n)) throw "Invalid number"; return n;
+          error_handler: DISCARD_VALUE
+        units: °C
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: deaad3fdf50b4260871ada93cd5333ab
+        name: '{#UPS.NAME}: Battery charge (NUT estimate)'
+        type: DEPENDENT
+        key: nut.battery.charge[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: FLOAT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); if (!x.ok) throw "UPS unavailable"; var v=x.data["battery.charge"]; if (v===undefined
+            || v==="") throw "Missing field"; var n=Number(v); if (!isFinite(n)) throw "Invalid number"; return n;
+          error_handler: DISCARD_VALUE
+        units: '%'
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: 027c4fd90532453db56812133bdca990
+        name: '{#UPS.NAME}: Battery voltage raw'
+        type: DEPENDENT
+        key: nut.battery.voltage.raw[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: FLOAT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); if (!x.ok) throw "UPS unavailable"; var v=x.data["battery.voltage"]; if (v===undefined
+            || v==="") throw "Missing field"; var n=Number(v); if (!isFinite(n)) throw "Invalid number"; return n;
+          error_handler: DISCARD_VALUE
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: 9cc9a683b4a14ebc9a3d383a19546d17
+        name: '{#UPS.NAME}: Battery voltage real'
+        type: DEPENDENT
+        key: nut.battery.voltage.real[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: FLOAT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); if (!x.ok) throw "UPS unavailable"; var v=x.data["battery.voltage"]; if (v===undefined
+            || v==="") throw "Missing field"; var n=Number(v); if (!isFinite(n)) throw "Invalid number"; return n;
+          error_handler: DISCARD_VALUE
+        - type: MULTIPLIER
+          parameters:
+          - '{$UPS.BATTERY.MULTIPLIER}'
+        units: V
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: c0c6c457fc4f40709c9560f2a1433dbe
+        name: '{#UPS.NAME}: Battery voltage nominal'
+        type: DEPENDENT
+        key: nut.battery.voltage.nominal[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: FLOAT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); if (!x.ok) throw "UPS unavailable"; var v=x.data["battery.voltage.nominal"]; if (v===undefined
+            || v==="") throw "Missing field"; var n=Number(v); if (!isFinite(n)) throw "Invalid number"; return n;
+          error_handler: DISCARD_VALUE
+        units: V
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: 717af6e433404a23ad6d8edc7cc9004c
+        name: '{#UPS.NAME}: Battery voltage high'
+        type: DEPENDENT
+        key: nut.battery.voltage.high[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: FLOAT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); if (!x.ok) throw "UPS unavailable"; var v=x.data["battery.voltage.high"]; if (v===undefined
+            || v==="") throw "Missing field"; var n=Number(v); if (!isFinite(n)) throw "Invalid number"; return n;
+          error_handler: DISCARD_VALUE
+        units: V
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: ba0dd0b6d3ac4aa597d9ecaa94f6b829
+        name: '{#UPS.NAME}: Battery voltage low'
+        type: DEPENDENT
+        key: nut.battery.voltage.low[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: FLOAT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); if (!x.ok) throw "UPS unavailable"; var v=x.data["battery.voltage.low"]; if (v===undefined
+            || v==="") throw "Missing field"; var n=Number(v); if (!isFinite(n)) throw "Invalid number"; return n;
+          error_handler: DISCARD_VALUE
+        units: V
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: a8395134c23b4fef838402724594237b
+        name: '{#UPS.NAME}: UPS firmware'
+        type: DEPENDENT
+        key: nut.ups.firmware[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: TEXT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); if (!x.ok) throw "UPS unavailable"; var v=x.data["ups.firmware"]; if (v===undefined ||
+            v==="") throw "Missing field"; return v;
+          error_handler: DISCARD_VALUE
+        trends: '0'
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: 80f6def20ed64017b7f949d568e5a3f7
+        name: '{#UPS.NAME}: UPS beeper status'
+        type: DEPENDENT
+        key: nut.ups.beeper.status[{#UPS.NAME}]
+        delay: '0'
+        history: 30d
+        value_type: TEXT
+        master_item:
+          key: nut.snapshot[{#UPS.NAME}]
+        preprocessing:
+        - type: JAVASCRIPT
+          parameters:
+          - var x=JSON.parse(value); if (!x.ok) throw "UPS unavailable"; var v=x.data["ups.beeper.status"]; if (v===undefined
+            || v==="") throw "Missing field"; return v;
+          error_handler: DISCARD_VALUE
+        trends: '0'
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      trigger_prototypes:
+      - uuid: 6b1fb3440036450da90972a2af8ae86b
+        name: '{#UPS.NAME}: UPS communication lost'
+        expression: (max(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}],60s)=0 and count(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.communication[{#UPS.NAME}],60s)>=4) or nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}],60s)=1
+        priority: HIGH
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: 42c98d22c305411e9053513fcd308e06
+        name: '{#UPS.NAME}: AC power lost'
+        expression: nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ac[{#UPS.NAME}],1m)=0 and last(/mg UPS Ritar RT-3KSLI NUT
+          LLD/nut.ac[{#UPS.NAME}])=0
+        priority: INFO
+        recovery_mode: RECOVERY_EXPRESSION
+        recovery_expression: nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ac[{#UPS.NAME}],1m)=0 and last(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.ac[{#UPS.NAME}])=1
+        tags: &id001
+        - tag: ups
+          value: '{#UPS.NAME}'
+        description: NUT reports OB (on battery). Closes when NUT confirms OL without OB.
+      - uuid: 78f33bebb89a44dfb7f7997446d5fa68
+        name: '{#UPS.NAME}: AC power lost for 5 minutes'
+        expression: nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ac[{#UPS.NAME}],1m)=0 and last(/mg UPS Ritar RT-3KSLI NUT
+          LLD/nut.ac[{#UPS.NAME}])=0 and count(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ac[{#UPS.NAME}],5m)>=18 and max(/mg
+          UPS Ritar RT-3KSLI NUT LLD/nut.ac[{#UPS.NAME}],5m)=0 and count(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ac[{#UPS.NAME}],1m:now-5m)>0
+          and last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ac[{#UPS.NAME}],#1:now-5m)=0
+        priority: DISASTER
+        recovery_mode: RECOVERY_EXPRESSION
+        recovery_expression: nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ac[{#UPS.NAME}],1m)=0 and last(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.ac[{#UPS.NAME}])=1
+        tags: *id001
+        description: NUT has reported battery operation for at least 5 minutes. The trigger requires fresh, regular samples.
+      - uuid: 172eb25cfc0c4b6ca87419b887f61e6c
+        name: '{#UPS.NAME}: UPS is in bypass mode'
+        expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}])=1 and nodata(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.ups.status[{#UPS.NAME}],1m)=0 and find(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.status[{#UPS.NAME}],,"regexp","(^|
+          )BYPASS( |$)")=1
+        priority: WARNING
+        recovery_mode: RECOVERY_EXPRESSION
+        recovery_expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}])=1 and nodata(/mg UPS
+          Ritar RT-3KSLI NUT LLD/nut.ups.status[{#UPS.NAME}],1m)=0 and find(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.status[{#UPS.NAME}],,"regexp","(^|
+          )BYPASS( |$)")=0
+        tags: *id001
+        description: NUT reports BYPASS. This can appear alongside OL. Clears when a valid status omits BYPASS.
+      - uuid: 419781e2fd67487d98ef108d56da887b
+        name: '{#UPS.NAME}: Low battery'
+        expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}])=1 and nodata(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.communication[{#UPS.NAME}],1m)=0 and find(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.status[{#UPS.NAME}],,"regexp","(^|
+          )LB( |$)")=1
+        priority: DISASTER
+        recovery_mode: RECOVERY_EXPRESSION
+        recovery_expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}])=1 and nodata(/mg UPS Ritar
+          RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}],1m)=0 and not (find(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.status[{#UPS.NAME}],,"regexp","(^|
+          )LB( |$)")=1)
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: faa4cec83a154b109b19c7e752ba09a2
+        name: '{#UPS.NAME}: Input voltage outside limits'
+        expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}])=1 and nodata(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.communication[{#UPS.NAME}],1m)=0 and nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.input.voltage[{#UPS.NAME}],1m)=0
+          and count(/mg UPS Ritar RT-3KSLI NUT LLD/nut.input.voltage[{#UPS.NAME}],1m)>=4 and (max(/mg UPS Ritar RT-3KSLI NUT
+          LLD/nut.input.voltage[{#UPS.NAME}],1m)<{$UPS.INPUT.VOLT.MIN} or min(/mg UPS Ritar RT-3KSLI NUT LLD/nut.input.voltage[{#UPS.NAME}],1m)>{$UPS.INPUT.VOLT.MAX})
+          and last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ac[{#UPS.NAME}])=1
+        priority: WARNING
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: dd5b60ff62cb42fa8cc52adda4b103d8
+        name: '{#UPS.NAME}: Input frequency outside limits'
+        expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}])=1 and nodata(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.communication[{#UPS.NAME}],1m)=0 and nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.input.frequency[{#UPS.NAME}],1m)=0
+          and count(/mg UPS Ritar RT-3KSLI NUT LLD/nut.input.frequency[{#UPS.NAME}],1m)>=4 and (max(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.input.frequency[{#UPS.NAME}],1m)<{$UPS.FREQ.MIN} or min(/mg UPS Ritar RT-3KSLI NUT LLD/nut.input.frequency[{#UPS.NAME}],1m)>{$UPS.FREQ.MAX})
+          and last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ac[{#UPS.NAME}])=1
+        priority: WARNING
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: 70ad012690344ac19ed79b27c6b2c095
+        name: '{#UPS.NAME}: Output voltage outside limits'
+        expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}])=1 and nodata(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.communication[{#UPS.NAME}],1m)=0 and nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.output.voltage[{#UPS.NAME}],1m)=0
+          and count(/mg UPS Ritar RT-3KSLI NUT LLD/nut.output.voltage[{#UPS.NAME}],1m)>=4 and (max(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.output.voltage[{#UPS.NAME}],1m)<{$UPS.OUTPUT.VOLT.MIN} or min(/mg UPS Ritar RT-3KSLI NUT LLD/nut.output.voltage[{#UPS.NAME}],1m)>{$UPS.OUTPUT.VOLT.MAX})
+        priority: WARNING
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: c151eb26034546c3909dcb0bbcafa578
+        name: '{#UPS.NAME}: Load high'
+        expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}])=1 and nodata(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.communication[{#UPS.NAME}],1m)=0 and nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.load[{#UPS.NAME}],1m)=0
+          and count(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.load[{#UPS.NAME}],3m)>=12 and avg(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.load[{#UPS.NAME}],3m)>{$UPS.LOAD.HIGH}
+        priority: HIGH
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: 12ad460fba574ed59adbae5362428cdc
+        name: '{#UPS.NAME}: Load warning'
+        expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}])=1 and nodata(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.communication[{#UPS.NAME}],1m)=0 and nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.load[{#UPS.NAME}],1m)=0
+          and count(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.load[{#UPS.NAME}],3m)>=12 and avg(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.load[{#UPS.NAME}],3m)>{$UPS.LOAD.WARN}
+        priority: WARNING
+        dependencies:
+        - name: '{#UPS.NAME}: Load high'
+          expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}])=1 and nodata(/mg UPS Ritar RT-3KSLI
+            NUT LLD/nut.communication[{#UPS.NAME}],1m)=0 and nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.load[{#UPS.NAME}],1m)=0
+            and count(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.load[{#UPS.NAME}],3m)>=12 and avg(/mg UPS Ritar RT-3KSLI NUT
+            LLD/nut.ups.load[{#UPS.NAME}],3m)>{$UPS.LOAD.HIGH}
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: dd501ede53e445cf8dbc53d1c539dbc1
+        name: '{#UPS.NAME}: Temperature high'
+        expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}])=1 and nodata(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.communication[{#UPS.NAME}],1m)=0 and nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.temperature[{#UPS.NAME}],1m)=0
+          and count(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.temperature[{#UPS.NAME}],3m)>=12 and avg(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.ups.temperature[{#UPS.NAME}],3m)>{$UPS.TEMP.HIGH}
+        priority: HIGH
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      - uuid: 9b093c3db85c4a1196e7b62e1a1d1061
+        name: '{#UPS.NAME}: Temperature warning'
+        expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}])=1 and nodata(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.communication[{#UPS.NAME}],1m)=0 and nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.temperature[{#UPS.NAME}],1m)=0
+          and count(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.temperature[{#UPS.NAME}],3m)>=12 and avg(/mg UPS Ritar RT-3KSLI
+          NUT LLD/nut.ups.temperature[{#UPS.NAME}],3m)>{$UPS.TEMP.WARN}
+        priority: WARNING
+        dependencies:
+        - name: '{#UPS.NAME}: Temperature high'
+          expression: last(/mg UPS Ritar RT-3KSLI NUT LLD/nut.communication[{#UPS.NAME}])=1 and nodata(/mg UPS Ritar RT-3KSLI
+            NUT LLD/nut.communication[{#UPS.NAME}],1m)=0 and nodata(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.temperature[{#UPS.NAME}],1m)=0
+            and count(/mg UPS Ritar RT-3KSLI NUT LLD/nut.ups.temperature[{#UPS.NAME}],3m)>=12 and avg(/mg UPS Ritar RT-3KSLI
+            NUT LLD/nut.ups.temperature[{#UPS.NAME}],3m)>{$UPS.TEMP.HIGH}
+        tags:
+        - tag: ups
+          value: '{#UPS.NAME}'
+      graph_prototypes:
+      - uuid: 700b67d5d4fa4bd5bc3f13e9f985df87
+        name: '{#UPS.NAME}: Input voltage'
+        graph_items:
+        - color: 199C0D
+          item:
+            host: mg UPS Ritar RT-3KSLI NUT LLD
+            key: nut.input.voltage[{#UPS.NAME}]
+      - uuid: 46a6063dab34449dae5886dba19fdc60
+        name: '{#UPS.NAME}: Output voltage'
+        graph_items:
+        - color: 199C0D
+          item:
+            host: mg UPS Ritar RT-3KSLI NUT LLD
+            key: nut.output.voltage[{#UPS.NAME}]
+      - uuid: 657ed23c250e4467876fcbe5a835319d
+        name: '{#UPS.NAME}: Input frequency'
+        graph_items:
+        - color: 199C0D
+          item:
+            host: mg UPS Ritar RT-3KSLI NUT LLD
+            key: nut.input.frequency[{#UPS.NAME}]
+      - uuid: 7754bf760eca41338f78b080b9123b2f
+        name: '{#UPS.NAME}: UPS load'
+        graph_items:
+        - color: 199C0D
+          item:
+            host: mg UPS Ritar RT-3KSLI NUT LLD
+            key: nut.ups.load[{#UPS.NAME}]
+      - uuid: d4412f6e7f9e490e9ed22079614657b0
+        name: '{#UPS.NAME}: UPS temperature'
+        graph_items:
+        - color: 199C0D
+          item:
+            host: mg UPS Ritar RT-3KSLI NUT LLD
+            key: nut.ups.temperature[{#UPS.NAME}]
+      - uuid: e24a9d37575445e995fd9c4ab7c4b6f6
+        name: '{#UPS.NAME}: Battery voltage real'
+        graph_items:
+        - color: 199C0D
+          item:
+            host: mg UPS Ritar RT-3KSLI NUT LLD
+            key: nut.battery.voltage.real[{#UPS.NAME}]
+    dashboards:
+    - uuid: 9c339175fc944e06b1db20029c46d749
+      name: 'Ritar: Электропитание'
+      pages:
+      - name: Обзор
+        widgets:
+        - type: honeycomb
+          name: Питание UPS
+          width: '23'
+          height: '3'
+          fields:
+          - type: STRING
+            name: bg_color
+            value: '909090'
+          - type: STRING
+            name: items.0
+            value: '*: AC mains state'
+          - type: STRING
+            name: primary_label
+            value: '{ITEM.NAME}'
+          - type: INTEGER
+            name: secondary_label_decimal_places
+            value: '0'
+          - type: STRING
+            name: thresholds.0.color
+            value: E45959
+          - type: STRING
+            name: thresholds.0.threshold
+            value: '0'
+          - type: STRING
+            name: thresholds.1.color
+            value: 59B85B
+          - type: STRING
+            name: thresholds.1.threshold
+            value: '1'
+          - type: STRING
+            name: thresholds.2.color
+            value: F0B44D
+          - type: STRING
+            name: thresholds.2.threshold
+            value: '2'
+        - type: svggraph
+          name: Входное
+          y: '3'
+          width: '36'
+          height: '5'
+          fields:
+          - type: STRING
+            name: ds.0.color
+            value: 199C0D
+          - type: INTEGER
+            name: ds.0.fill
+            value: '0'
+          - type: STRING
+            name: ds.0.items.0
+            value: '*: Input voltage'
+          - type: INTEGER
+            name: ds.1.axisy
+            value: '1'
+          - type: STRING
+            name: ds.1.color
+            value: FFFF00
+          - type: INTEGER
+            name: ds.1.fill
+            value: '0'
+          - type: STRING
+            name: ds.1.items.0
+            value: '*: Input frequency'
+          - type: STRING
+            name: lefty_min
+            value: '0'
+          - type: INTEGER
+            name: legend_lines
+            value: '5'
+          - type: INTEGER
+            name: legend_lines_mode
+            value: '1'
+          - type: INTEGER
+            name: legend_statistic
+            value: '1'
+          - type: STRING
+            name: reference
+            value: WBGDR
+        - type: svggraph
+          name: Нагрузка, %
+          y: '8'
+          width: '36'
+          height: '5'
+          fields:
+          - type: STRING
+            name: ds.0.color
+            value: 199C0D
+          - type: INTEGER
+            name: ds.0.fill
+            value: '0'
+          - type: STRING
+            name: ds.0.items.0
+            value: '*: UPS load'
+          - type: STRING
+            name: lefty_max
+            value: '100'
+          - type: STRING
+            name: lefty_min
+            value: '0'
+          - type: INTEGER
+            name: legend_lines
+            value: '5'
+          - type: INTEGER
+            name: legend_lines_mode
+            value: '1'
+          - type: INTEGER
+            name: legend_statistic
+            value: '1'
+          - type: INTEGER
+            name: righty
+            value: '0'
+        - type: svggraph
+          name: Температура, °C
+          y: '13'
+          width: '36'
+          height: '5'
+          fields:
+          - type: STRING
+            name: ds.0.color
+            value: 199C0D
+          - type: INTEGER
+            name: ds.0.fill
+            value: '0'
+          - type: STRING
+            name: ds.0.items.0
+            value: '*: UPS temperature'
+          - type: INTEGER
+            name: legend_lines
+            value: '5'
+          - type: INTEGER
+            name: legend_lines_mode
+            value: '1'
+          - type: INTEGER
+            name: legend_statistic
+            value: '1'
+          - type: INTEGER
+            name: righty
+            value: '0'
+        - type: problems
+          name: Активные проблемы
+          y: '18'
+          width: '72'
+          height: '4'
+          fields:
+          - type: INTEGER
+            name: show
+            value: '3'
+          - type: INTEGER
+            name: show_lines
+            value: '10'
+          - type: INTEGER
+            name: show_tags
+            value: '1'
+          - type: STRING
+            name: tag_priority
+            value: ups
+        - type: honeycomb
+          name: Питание UPS
+          x: '23'
+          width: '23'
+          height: '3'
+          fields:
+          - type: STRING
+            name: bg_color
+            value: '909090'
+          - type: STRING
+            name: items.0
+            value: '*: UPS status'
+          - type: STRING
+            name: primary_label
+            value: '{ITEM.NAME}'
+          - type: STRING
+            name: reference
+            value: UDNCR
+          - type: INTEGER
+            name: secondary_label_decimal_places
+            value: '0'
+          - type: STRING
+            name: thresholds.0.color
+            value: E45959
+          - type: STRING
+            name: thresholds.0.threshold
+            value: '0'
+          - type: STRING
+            name: thresholds.1.color
+            value: 59B85B
+          - type: STRING
+            name: thresholds.1.threshold
+            value: '1'
+          - type: STRING
+            name: thresholds.2.color
+            value: F0B44D
+          - type: STRING
+            name: thresholds.2.threshold
+            value: '2'
+        - type: svggraph
+          name: Исходящее напряжение, V
+          x: '36'
+          y: '3'
+          width: '36'
+          height: '5'
+          fields:
+          - type: STRING
+            name: ds.0.color
+            value: FF0000
+          - type: INTEGER
+            name: ds.0.fill
+            value: '0'
+          - type: STRING
+            name: ds.0.items.0
+            value: '*: Output voltage'
+          - type: STRING
+            name: lefty_min
+            value: '0'
+          - type: INTEGER
+            name: legend_lines
+            value: '5'
+          - type: INTEGER
+            name: legend_lines_mode
+            value: '1'
+          - type: INTEGER
+            name: legend_statistic
+            value: '1'
+          - type: STRING
+            name: reference
+            value: GLMDN
+          - type: INTEGER
+            name: righty
+            value: '0'
+        - type: svggraph
+          name: Batery V.
+          x: '36'
+          y: '8'
+          width: '36'
+          height: '5'
+          fields:
+          - type: STRING
+            name: ds.0.color
+            value: FF0000
+          - type: INTEGER
+            name: ds.0.fill
+            value: '0'
+          - type: STRING
+            name: ds.0.items.0
+            value: '*: Battery voltage real'
+          - type: INTEGER
+            name: ds.1.axisy
+            value: '1'
+          - type: STRING
+            name: ds.1.color
+            value: FFFF00
+          - type: INTEGER
+            name: ds.1.fill
+            value: '1'
+          - type: STRING
+            name: ds.1.items.0
+            value: '*: Battery voltage low'
+          - type: STRING
+            name: lefty_max
+            value: '100'
+          - type: STRING
+            name: lefty_min
+            value: '0'
+          - type: INTEGER
+            name: legend_lines
+            value: '5'
+          - type: INTEGER
+            name: legend_lines_mode
+            value: '1'
+          - type: INTEGER
+            name: legend_statistic
+            value: '1'
+          - type: STRING
+            name: reference
+            value: QMYNV
+          - type: STRING
+            name: righty_max
+            value: '100'
+          - type: STRING
+            name: righty_min
+            value: '0'
+        - type: honeycomb
+          name: Связь с UPS
+          x: '46'
+          width: '26'
+          height: '3'
+          fields:
+          - type: STRING
+            name: bg_color
+            value: '909090'
+          - type: STRING
+            name: items.0
+            value: '*: Communication status'
+          - type: STRING
+            name: primary_label
+            value: '{ITEM.NAME}'
+          - type: INTEGER
+            name: secondary_label_decimal_places
+            value: '0'
+          - type: STRING
+            name: thresholds.0.color
+            value: E45959
+          - type: STRING
+            name: thresholds.0.threshold
+            value: '0'
+          - type: STRING
+            name: thresholds.1.color
+            value: 59B85B
+          - type: STRING
+            name: thresholds.1.threshold
+            value: '1'
