@@ -638,12 +638,12 @@ zabbix_export:
             key: nut.battery.voltage.real[{#UPS.NAME}]
     dashboards:
     - uuid: 9c339175fc944e06b1db20029c46d749
-      name: 'Ritar: Электропитание'
+      name: Ritar Power Overview
       pages:
-      - name: Обзор
+      - name: Overview
         widgets:
         - type: honeycomb
-          name: Питание UPS
+          name: AC Power State
           width: '23'
           height: '3'
           fields:
@@ -678,7 +678,7 @@ zabbix_export:
             name: thresholds.2.threshold
             value: '2'
         - type: svggraph
-          name: Входное
+          name: Input Voltage and Frequency
           y: '3'
           width: '36'
           height: '5'
@@ -720,7 +720,7 @@ zabbix_export:
             name: reference
             value: WBGDR
         - type: svggraph
-          name: Нагрузка, %
+          name: UPS Load (%)
           y: '8'
           width: '36'
           height: '5'
@@ -753,7 +753,7 @@ zabbix_export:
             name: righty
             value: '0'
         - type: svggraph
-          name: Температура, °C
+          name: UPS Temperature (°C)
           y: '13'
           width: '36'
           height: '5'
@@ -780,7 +780,7 @@ zabbix_export:
             name: righty
             value: '0'
         - type: problems
-          name: Активные проблемы
+          name: Active Problems
           y: '18'
           width: '72'
           height: '4'
@@ -798,7 +798,7 @@ zabbix_export:
             name: tag_priority
             value: ups
         - type: honeycomb
-          name: Питание UPS
+          name: UPS Operating Status
           x: '23'
           width: '23'
           height: '3'
@@ -837,7 +837,7 @@ zabbix_export:
             name: thresholds.2.threshold
             value: '2'
         - type: svggraph
-          name: Исходящее напряжение, V
+          name: Output Voltage (V)
           x: '36'
           y: '3'
           width: '36'
@@ -871,7 +871,7 @@ zabbix_export:
             name: righty
             value: '0'
         - type: svggraph
-          name: Batery V.
+          name: Battery Voltage and Low Threshold
           x: '36'
           y: '8'
           width: '36'
@@ -923,7 +923,7 @@ zabbix_export:
             name: righty_min
             value: '0'
         - type: honeycomb
-          name: Связь с UPS
+          name: UPS Communication Status
           x: '46'
           width: '26'
           height: '3'
